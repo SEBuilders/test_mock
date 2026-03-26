@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Output Validation Pipeline — Demo</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1f2937;
+    --border: #30363d;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --yellow: #d29922;
+    --purple: #bc8cff;
+    --orange: #ffa657;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    padding: 24px;
+  }
+
+  /* ── Header ─────────────────────────────────────── */
+  header {
+    text-align: center;
+    margin-bottom: 32px;
+  }
+  header h1 { font-size: 1.9rem; font-weight: 700; }
+  header h1 span { color: var(--accent); }
+  header p { color: var(--muted); margin-top: 6px; font-size: 0.95rem; }
+
+  /* ── Pipeline Diagram ────────────────────────────── */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin-bottom: 36px;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .pipe-node {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 18px;
+    text-align: center;
+    min-width: 120px;
+    position: relative;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .pipe-node .icon { font-size: 1.5rem; }
+  .pipe-node .label { font-size: 0.72rem; color: var(--muted); margin-top: 4px; letter-spacing: .04em; text-transform: uppercase; }
+  .pipe-node .name { font-size: 0.88rem; font-weight: 600; margin-top: 2px; }
+  .pipe-arrow {
+    color: var(--muted);
+    font-size: 1.4rem;
+    padding: 0 4px;
+    user-select: none;
+  }
+  .pipe-node.active  { border-color: var(--accent); box-shadow: 0 0 16px rgba(88,166,255,.3); }
+  .pipe-node.ok      { border-color: var(--green);  box-shadow: 0 0 16px rgba(63,185,80,.3); }
+  .pipe-node.fail    { border-color: var(--red);    box-shadow: 0 0 16px rgba(248,81,73,.3); }
+
+  /* ── Main layout ─────────────────────────────────── */
+  .layout {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 20px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+
+  /* ── Mode selector ───────────────────────────────── */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .panel h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 14px; }
+
+  .mode-btn {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    cursor: pointer;
+    margin-bottom: 8px;
+    text-align: left;
+    transition: border-color .2s, background .2s;
+    color: var(--text);
+  }
+  .mode-btn:hover { border-color: var(--accent); background: #1a2332; }
+  .mode-btn.selected { border-color: var(--accent); background: #1a2332; }
+  .mode-btn .badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    border-radius: 4px;
+    padding: 2px 7px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+  .badge-green  { background: rgba(63,185,80,.2);  color: var(--green); }
+  .badge-red    { background: rgba(248,81,73,.2);   color: var(--red); }
+  .badge-yellow { background: rgba(210,153,34,.2);  color: var(--yellow); }
+  .mode-btn .info .title { font-weight: 600; font-size: 0.9rem; }
+  .mode-btn .info .desc  { font-size: 0.78rem; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+
+  /* ── Run button ──────────────────────────────────── */
+  #run-btn {
+    width: 100%;
+    margin-top: 6px;
+    padding: 12px;
+    background: var(--accent);
+    color: #000;
+    font-weight: 700;
+    font-size: 0.95rem;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity .2s;
+  }
+  #run-btn:hover { opacity: .85; }
+  #run-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Right panel ─────────────────────────────────── */
+  .right { display: flex; flex-direction: column; gap: 16px; }
+
+  /* explanation card */
+  .explain-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .explain-card h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 14px; }
+  .explain-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .explain-grid { grid-template-columns: 1fr; } }
+
+  .explain-block {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .explain-block .eb-title {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .explain-block .eb-content { font-size: 0.85rem; line-height: 1.6; }
+  .highlight { color: var(--accent); font-weight: 600; }
+  .green { color: var(--green); } .red { color: var(--red); }
+  .yellow { color: var(--yellow); } .purple { color: var(--purple); }
+  .orange { color: var(--orange); }
+
+  /* layers */
+  .layer-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    margin-bottom: 6px;
+    font-size: 0.82rem;
+  }
+  .layer-row .step-num {
+    background: var(--accent);
+    color: #000;
+    font-weight: 800;
+    border-radius: 50%;
+    width: 20px; height: 20px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.72rem;
+    flex-shrink: 0;
+  }
+
+  /* output */
+  .output-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    flex: 1;
+  }
+  .output-panel h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+  .status-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    border-radius: 99px;
+    padding: 2px 10px;
+    text-transform: uppercase;
+  }
+  .pill-pass  { background: rgba(63,185,80,.2);  color: var(--green); }
+  .pill-fail  { background: rgba(248,81,73,.2);   color: var(--red); }
+  .pill-idle  { background: rgba(139,148,158,.15); color: var(--muted); }
+
+  /* split view */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+
+  .code-box {
+    background: #010409;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .code-box .cb-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 8px; }
+  .code-box pre {
+    font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.65;
+    margin: 0;
+  }
+
+  /* score bars */
+  .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .score-item { background: var(--surface2); border-radius: 8px; padding: 10px 12px; border: 1px solid var(--border); }
+  .score-item .si-name { font-size: 0.72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .score-bar-bg { background: #010409; border-radius: 999px; height: 6px; overflow: hidden; }
+  .score-bar-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
+  .score-val { font-size: 0.88rem; font-weight: 700; margin-top: 5px; }
+
+  /* retry log */
+  .retry-log { margin-top: 12px; }
+  .retry-entry {
+    border-left: 3px solid var(--border);
+    padding: 6px 12px;
+    margin-bottom: 6px;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .retry-entry.warn { border-color: var(--yellow); }
+  .retry-entry.ok   { border-color: var(--green); }
+  .retry-entry.err  { border-color: var(--red); }
+
+  /* spinner */
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid rgba(88,166,255,.3);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .idle-msg { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 30px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI Output <span>Validation Pipeline</span></h1>
+  <p>FastAPI · Pydantic v2 · uv · Python 3.11 — Challenge B Demo</p>
+</header>
+
+<!-- Pipeline diagram -->
+<div class="pipeline">
+  <div class="pipe-node" id="node-transcript">
+    <div class="icon">📝</div>
+    <div class="label">Input</div>
+    <div class="name">Transcript</div>
+  </div>
+  <div class="pipe-arrow">→</div>
+  <div class="pipe-node" id="node-prompt">
+    <div class="icon">🧠</div>
+    <div class="label">Step 1</div>
+    <div class="name">build_prompt()</div>
+  </div>
+  <div class="pipe-arrow">→</div>
+  <div class="pipe-node" id="node-llm">
+    <div class="icon">🤖</div>
+    <div class="label">Step 2</div>
+    <div class="name">call_llm()</div>
+  </div>
+  <div class="pipe-arrow">→</div>
+  <div class="pipe-node" id="node-validate">
+    <div class="icon">🛡️</div>
+    <div class="label">Step 3</div>
+    <div class="name">LLMOutput</div>
+  </div>
+  <div class="pipe-arrow">→</div>
+  <div class="pipe-node" id="node-db">
+    <div class="icon">🗄️</div>
+    <div class="label">Output</div>
+    <div class="name">Database / API</div>
+  </div>
+</div>
+
+<div class="layout">
+
+  <!-- LEFT: mode selector -->
+  <div>
+    <div class="panel">
+      <h2>Select LLM Failure Mode</h2>
+
+      <button class="mode-btn selected" data-mode="good" onclick="selectMode(this)">
+        <span class="badge badge-green">PASS</span>
+        <div class="info">
+          <div class="title">✅ good</div>
+          <div class="desc">All 5 categories present, scores 1.0–5.0. Pipeline passes on first try.</div>
+        </div>
+      </button>
+
+      <button class="mode-btn" data-mode="bad_range" onclick="selectMode(this)">
+        <span class="badge badge-red">FAIL</span>
+        <div class="info">
+          <div class="title">📈 bad_range</div>
+          <div class="desc">Scores returned as 5.5–9.0. Field validator + ge/le constraint rejects all 5.</div>
+        </div>
+      </button>
+
+      <button class="mode-btn" data-mode="missing" onclick="selectMode(this)">
+        <span class="badge badge-red">FAIL</span>
+        <div class="info">
+          <div class="title">🕳️ missing</div>
+          <div class="desc">Only 3 of 5 categories returned. model_validator catches absent keys early.</div>
+        </div>
+      </button>
+
+      <button class="mode-btn" data-mode="wrong_type" onclick="selectMode(this)">
+        <span class="badge badge-red">FAIL</span>
+        <div class="info">
+          <div class="title">🔤 wrong_type</div>
+          <div class="desc">Scores returned as strings ("excellent","good","fair"). Type check rejects them.</div>
+        </div>
+      </button>
+
+      <button class="mode-btn" data-mode="null_category" onclick="selectMode(this)">
+        <span class="badge badge-yellow">GRACEFUL</span>
+        <div class="info">
+          <div class="title">⚪ null_category</div>
+          <div class="desc">One score is null but has a reason. Passes validation — null with reason is valid.</div>
+        </div>
+      </button>
+
+      <button id="run-btn" onclick="runTest()">▶ Run Test</button>
+    </div>
+
+    <!-- Architecture layers -->
+    <div class="panel" style="margin-top:16px;">
+      <h2>Validation Layers</h2>
+      <div class="layer-row"><div class="step-num">1</div><span><span class="highlight">model_validator(before)</span> — checks all 5 keys exist in <code>"scores"</code></span></div>
+      <div class="layer-row"><div class="step-num">2</div><span><span class="highlight">field_validator(before)</span> — rejects string types, enforces float</span></div>
+      <div class="layer-row"><div class="step-num">3</div><span><span class="highlight">Field(ge=1.0, le=5.0)</span> — rejects out-of-range values</span></div>
+      <div class="layer-row"><div class="step-num">4</div><span><span class="highlight">model_validator(after)</span> — null score must have a reason</span></div>
+      <div class="layer-row"><div class="step-num">5</div><span><span class="highlight">Literal["high","medium","low"]</span> — confidence must be exact</span></div>
+      <div class="layer-row"><div class="step-num">↺</div><span><span class="highlight">3 retries</span> + graceful fallback dict on exhaustion</span></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: output -->
+  <div class="right">
+
+    <!-- Explanation card (updates per mode) -->
+    <div class="explain-card" id="explain-card">
+      <h2>How we handle: <span id="explain-mode-title" class="highlight">good</span></h2>
+      <div class="explain-grid" id="explain-grid"></div>
+    </div>
+
+    <!-- Live output -->
+    <div class="output-panel">
+      <h2>
+        Live Result
+        <span class="status-pill pill-idle" id="status-pill">IDLE</span>
+      </h2>
+      <div id="output-area"><div class="idle-msg">Select a mode and click ▶ Run Test</div></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API = "http://127.0.0.1:8000/analyze";
+let currentMode = "good";
+
+const modeExplanations = {
+  good: {
+    title: "good",
+    blocks: [
+      { title: "What the LLM returns", content: `All <span class="green">5 categories</span> present with <span class="green">valid float scores</span> in [1.0, 5.0] and confidence = "high".`, color: "green" },
+      { title: "Which validator fires", content: `<span class="highlight">model_validator(before)</span> confirms all 5 keys exist. <span class="highlight">field_validator</span> confirms each is a float in range. All pass ✓`, color: "accent" },
+      { title: "Retry behaviour", content: `<span class="green">Passes on attempt 1</span>. No retries needed. Result flows straight to the response dict.`, color: "green" },
+      { title: "End result", content: `<span class="green">200 OK</span> with all 5 scores, confidence level, and optional timestamp evidence returned to the client.`, color: "green" }
+    ]
+  },
+  bad_range: {
+    title: "bad_range",
+    blocks: [
+      { title: "What the LLM returns", content: `Scores in range <span class="red">5.5–9.0</span> — all well above the allowed maximum of 5.0.`, color: "red" },
+      { title: "Which validator fires", content: `<span class="highlight">field_validator(before)</span>: <code>float(v)</code> is computed, then checked: <code>not (1.0 ≤ v ≤ 5.0)</code> → <span class="red">ValueError</span>. Also caught by <span class="highlight">Field(ge=1.0, le=5.0)</span> as a second line of defence.`, color: "red" },
+      { title: "Retry behaviour", content: `<span class="yellow">All 3 retries fail</span> — the mock always returns bad scores in this mode. Logged on each attempt.`, color: "yellow" },
+      { title: "End result", content: `<span class="yellow">Graceful fallback dict</span> returned with <code>status: "fallback"</code>, all scores null, and the last validation error message.`, color: "yellow" }
+    ]
+  },
+  missing: {
+    title: "missing",
+    blocks: [
+      { title: "What the LLM returns", content: `Only <span class="red">clarity, engagement, structure</span> — delivery and responsiveness are omitted entirely.`, color: "red" },
+      { title: "Which validator fires", content: `<span class="highlight">model_validator(before)</span> runs <em>before</em> any field parsing: <code>missing = [c for c in CATEGORIES if c not in scores]</code> → <span class="red">["delivery","responsiveness"]</span> → raises immediately.`, color: "red" },
+      { title: "Retry behaviour", content: `<span class="yellow">All 3 retries fail</span> — the mock always omits the same 2 fields. Distinct error logged per attempt.`, color: "yellow" },
+      { title: "End result", content: `<span class="yellow">Graceful fallback dict</span> clearly naming the missing categories. No unhandled exception reaches the caller.`, color: "yellow" }
+    ]
+  },
+  wrong_type: {
+    title: "wrong_type",
+    blocks: [
+      { title: "What the LLM returns", content: `Scores as strings: <span class="red">"excellent"</span>, <span class="red">"good"</span>, <span class="red">"fair"</span> — not JSON numbers.`, color: "red" },
+      { title: "Which validator fires", content: `<span class="highlight">field_validator(before)</span>: <code>isinstance(v, str)</code> branch triggers → <span class="red">ValueError</span>: "Score must be a number, received string 'excellent'". All 5 categories fail.`, color: "red" },
+      { title: "Retry behaviour", content: `<span class="yellow">All 3 retries fail</span> — mock always returns string scores. 6 errors per attempt (5 scores + missing confidence).`, color: "yellow" },
+      { title: "End result", content: `<span class="yellow">Graceful fallback dict</span> with detailed per-field error messages, never crashing the API endpoint.`, color: "yellow" }
+    ]
+  },
+  null_category: {
+    title: "null_category",
+    blocks: [
+      { title: "What the LLM returns", content: `<span class="green">responsiveness: null</span> with <code>null_reason: {"responsiveness": "Insufficient evidence"}</code>. Other 4 scores are valid.`, color: "green" },
+      { title: "Which validator fires", content: `<span class="highlight">model_validator(after)</span> on CategoryScore: <code>score is None and null_reason is set</code> → <span class="green">accepted</span>. If null_reason were absent, it would <span class="red">reject</span>.`, color: "green" },
+      { title: "Retry behaviour", content: `<span class="green">Passes on attempt 1</span>. Null + reason is a valid, expected state — not an error.`, color: "green" },
+      { title: "End result", content: `<span class="green">200 OK</span> with responsiveness score = null, null_reasons object populated. Client can display "N/A — Insufficient evidence".`, color: "green" }
+    ]
+  }
+};
+
+function selectMode(btn) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  currentMode = btn.dataset.mode;
+  updateExplanation(currentMode);
+  resetPipeline();
+  document.getElementById('output-area').innerHTML = '<div class="idle-msg">Click ▶ Run Test to fire the request</div>';
+  document.getElementById('status-pill').className = 'status-pill pill-idle';
+  document.getElementById('status-pill').textContent = 'IDLE';
+}
+
+function updateExplanation(mode) {
+  const data = modeExplanations[mode];
+  document.getElementById('explain-mode-title').textContent = data.title;
+  const grid = document.getElementById('explain-grid');
+  grid.innerHTML = data.blocks.map(b => `
+    <div class="explain-block">
+      <div class="eb-title">${b.title}</div>
+      <div class="eb-content">${b.content}</div>
+    </div>
+  `).join('');
+}
+
+function resetPipeline() {
+  ['node-transcript','node-prompt','node-llm','node-validate','node-db'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.remove('active','ok','fail');
+  });
+}
+
+async function animatePipeline(passed) {
+  const nodes = ['node-transcript','node-prompt','node-llm','node-validate','node-db'];
+  for (let i = 0; i < nodes.length; i++) {
+    resetPipeline();
+    for (let j = 0; j <= i; j++) {
+      const isLast = j === i;
+      const isFail = !passed && j === 3 && isLast;
+      document.getElementById(nodes[j]).classList.add(
+        isFail ? 'fail' : (isLast ? 'active' : 'ok')
+      );
+    }
+    await delay(280);
+  }
+  if (!passed) {
+    document.getElementById('node-validate').classList.remove('active');
+    document.getElementById('node-validate').classList.add('fail');
+    document.getElementById('node-db').classList.remove('active','ok');
+  }
+}
+
+const delay = ms => new Promise(r => setTimeout(r, ms));
+
+async function runTest() {
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  resetPipeline();
+
+  const pill = document.getElementById('status-pill');
+  pill.className = 'status-pill pill-idle';
+  pill.innerHTML = '<span class="spinner"></span>Running…';
+
+  document.getElementById('output-area').innerHTML =
+    '<div class="idle-msg"><span class="spinner"></span>Calling API…</div>';
+
+  // animate up to LLM
+  document.getElementById('node-transcript').classList.add('active');
+  await delay(250);
+  document.getElementById('node-transcript').classList.replace('active','ok');
+  document.getElementById('node-prompt').classList.add('active');
+  await delay(250);
+  document.getElementById('node-prompt').classList.replace('active','ok');
+  document.getElementById('node-llm').classList.add('active');
+
+  let result, httpOk;
+  try {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: "Candidate answered questions with varying clarity. Some sections were well-structured; responsiveness was difficult to assess due to a technical audio dropout at 0:04:32.", mode: currentMode })
+    });
+    result = await res.json();
+    httpOk = res.ok;
+  } catch(e) {
+    result = { error: e.message };
+    httpOk = false;
+  }
+
+  const passed = httpOk && !result.fallback;
+  await animatePipeline(passed);
+  if (passed) {
+    document.getElementById('node-db').classList.replace('active','ok');
+  }
+
+  pill.className = 'status-pill ' + (passed ? 'pill-pass' : 'pill-fail');
+  pill.textContent = passed ? 'PASSED' : 'FALLBACK';
+
+  renderOutput(result, passed);
+  btn.disabled = false;
+}
+
+function scoreColor(v) {
+  if (v === null) return '#8b949e';
+  if (v >= 4) return '#3fb950';
+  if (v >= 2.5) return '#ffa657';
+  return '#f85149';
+}
+
+function renderOutput(result, passed) {
+  const categories = ["clarity","engagement","structure","delivery","responsiveness"];
+  const scores = result.scores || {};
+  const nullReasons = result.null_reasons || {};
+
+  // Use REAL attempt_log returned by the API — no hardcoding
+  const retryLogs = buildRetryLog(result.attempt_log || []);
+
+  let scoresHtml = '';
+  if (Object.keys(scores).length) {
+    scoresHtml = `<div class="score-grid">` + categories.map(cat => {
+      const v = scores[cat];
+      const pct = v !== null ? ((v - 1) / 4 * 100).toFixed(0) : 0;
+      const color = scoreColor(v);
+      const reason = nullReasons[cat] ? `<div style="font-size:.7rem;color:var(--yellow);margin-top:3px">⚠ ${nullReasons[cat]}</div>` : '';
+      return `<div class="score-item">
+        <div class="si-name">${cat}</div>
+        <div class="score-bar-bg"><div class="score-bar-fill" style="width:${pct}%;background:${color}"></div></div>
+        <div class="score-val" style="color:${color}">${v !== null ? v.toFixed(1) : 'N/A'}</div>
+        ${reason}
+      </div>`;
+    }).join('') + '</div>';
+  }
+
+  const jsonPayload = JSON.stringify(result, null, 2);
+  const coloredJson = jsonPayload
+    .replace(/"([^"]+)":/g, '<span style="color:#79c0ff">"$1"</span>:')
+    .replace(/: "([^"]+)"/g, ': <span style="color:#a5d6ff">"$1"</span>')
+    .replace(/: (true|false)/g, ': <span style="color:#ff7b72">$1</span>')
+    .replace(/: (null)/g, ': <span style="color:#8b949e">$1</span>')
+    .replace(/: (-?[\d.]+)/g, ': <span style="color:#79c0ff">$1</span>');
+
+  document.getElementById('output-area').innerHTML = `
+    ${scoresHtml}
+    <div class="retry-log">${retryLogs}</div>
+    <div class="split" style="margin-top:12px">
+      <div class="code-box">
+        <div class="cb-label">API Response JSON</div>
+        <pre>${coloredJson}</pre>
+      </div>
+      <div class="code-box">
+        <div class="cb-label">Validation verdict</div>
+        <pre>${buildVerdict(result, passed)}</pre>
+      </div>
+    </div>
+  `;
+}
+
+function buildRetryLog(attemptLog) {
+  if (!attemptLog || attemptLog.length === 0) return '';
+
+  const allFailed = attemptLog.every(a => a.status !== 'ok');
+  const entries = attemptLog.map(a => {
+    const cls   = a.status === 'ok' ? 'ok' : (a.status === 'err' ? 'err' : 'warn');
+    const icon  = a.status === 'ok' ? '✓' : '✗';
+    // Extract the first meaningful Pydantic error line from the real error string
+    let shortErr = '';
+    if (a.error) {
+      const lines = a.error.split('\n').map(l => l.trim()).filter(l =>
+        l && !l.startsWith('For further') && !l.startsWith('http') && l !== 'Validation error:'
+      );
+      shortErr = lines.slice(0, 3).join(' · ');
+    }
+    // Show the actual raw JSON that the mock LLM returned for this attempt
+    const rawPreview = a.raw ? ` | raw: <span style="color:var(--muted)">${escHtml(a.raw.slice(0,120))}${a.raw.length>120?'…':''}</span>` : '';
+    return `<div class="retry-entry ${cls}">
+      <strong>Attempt ${a.attempt}/3</strong> ${icon} ${shortErr ? `— <span class="red">${escHtml(shortErr)}</span>` : '<span class="green">Validation passed</span>'}
+      ${rawPreview}
+    </div>`;
+  });
+
+  if (allFailed) {
+    entries.push(`<div class="retry-entry err">All 3 attempts exhausted → returning graceful fallback dict</div>`);
+  }
+  return entries.join('');
+}
+
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function buildVerdict(result, passed) {
+  if (passed) {
+    const cats = Object.entries(result.scores || {}).map(([k,v]) =>
+      `  ${k}: ${v !== null ? v : 'null (see null_reasons)'}`
+    ).join('\n');
+    return `STATUS       : ✅ PASS\nCONFIDENCE   : ${result.confidence}\nSCORES\n${cats}${Object.keys(result.null_reasons||{}).length ? '\nNULL REASONS : ' + JSON.stringify(result.null_reasons) : ''}`;
+  }
+  return `STATUS       : ⚠ FALLBACK\nFALLBACK     : true\nMESSAGE      : ${result.message || ''}\n\nLAST ERROR:\n${(result.last_error||'').slice(0, 280)}${(result.last_error||'').length > 280 ? '…' : ''}`;
+}
+
+// Init
+updateExplanation('good');
+</script>
+</body>
+</html>

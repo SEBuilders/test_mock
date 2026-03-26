@@ -1,0 +1,15 @@
+[project]
+name = "ai-output-validation-pipeline"
+version = "1.0.0"
+description = "FastAPI + Pydantic pipeline that validates structured LLM output"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.111.0",
+    "pydantic>=2.7.0",
+    "uvicorn>=0.29.0",
+]
+
+[tool.uv]
+# This is a script project — do not attempt to build/install it as a package
+package = false
+resolution = "lowest-direct"
